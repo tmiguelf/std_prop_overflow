@@ -55,7 +55,7 @@
 		<h2 class="header" id="Introduction">1. Introduction</h2>
 		<p>In the cycle between C++26 draft and C++29, there has been an increased interest in extending the language capabilities in the space of integer arithmetic, and has seen the publication of two specific papers [<a href="#ref.P3161R6">P3161R6</a>] and [<a href="#ref.P3642R7">P3642R7</a>].<br />
 			Although the proposed functionality and purpose of both of those papers are distinct, there is some similarity in specific details that justify (but not necessarily require) making a common design choice for the sake of creating a leaner C++ standard.</p>
-		<p>Both [<a href="#ref.P3161R6">P3161R6</a>] and [<a href="#ref.P3642R7">P3642R7</a>] have "multiplication-like" functions (widening_mul and sclmul), that must return a result whose bit count is double that of an individual input argument,
+		<p>Both [<a href="#ref.P3161R6">P3161R6</a>] and [<a href="#ref.P3642R7">P3642R7</a>] have "multiplication-like" functions (widening_mul and widening_clmul), that must return a result whose bit count is double that of an individual input argument,
 			and whose retun value have distinct hi and low bit components that are unfit to be represented by any standard type, and thus propose a structure to handle this (widening_mul_result/wide_result).<br />
 			Both authors agree that widening_mul_result (<a href="#ref.P3161R6">P3161R6</a>) and wide_result (<a href="#ref.P3642R7">P3642R7</a>) should re-use the same type (as opposed to creating 2 separate types) in order to avoid unnecessarily bloating the standard with multiple types that do the same thing,
 			and indeed this opinion has been shared by participants at a SG6 meeting at Búzios in which the paper [<a href="#ref.P3161R6">P3161R6</a>] had been discussed.</p>
@@ -117,8 +117,8 @@ private:
 		</ol>
 		<p>These arguments looks sensible at the surface level, but how do they measure up against reality?</p>
 		<h2 class="header" id="Objection1">4. Counter-argument 1 - The ecosystem and precedent</h2>
-		<p>One cannot just simply look at std::clmul, say that the abstract design is good enough for it and call it a day. If the type is to be re-used by std::widening_mul, it must also be sufficient to satisfy it's design goals.<br />
-		In fact looking at std::widening_mul is far more important, std::clmul is exclusively unsigned and unique its application, while std::widening_mul can be both signed and unsigned and interacts with other functions in the same familly like std::carrying_add and std::narrowing_div, which bring with them their own data structures:</p>
+		<p>One cannot just simply look at std::widening_clmul, say that the abstract design is good enough for it and call it a day. If the type is to be re-used by std::widening_mul, it must also be sufficient to satisfy it's design goals.<br />
+		In fact looking at std::widening_mul is far more important, std::widening_clmul is exclusively unsigned and unique its application, while std::widening_mul can be both signed and unsigned and interacts with other functions in the same familly like std::carrying_add and std::narrowing_div, which bring with them their own data structures:</p>
 
 <p><pre>
 template&lt;class T&gt;
@@ -600,7 +600,7 @@ FORCE_INLINE auto mul_native(uint32_t const v1, uint32_t const v2) noexcept
 
 FORCE_INLINE auto mul_anti_native(uint32_t const v1, uint32_t const v2) noexcept
 {
-    auto const nat_res = mul_native(v1, v2);
+	auto const nat_res = mul_native(v1, v2);
 
 	if constexpr(std::endian::native == std::endian::big)
 	{

@@ -1,0 +1,670 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN"
+"http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml">
+	<head>
+		<meta charset="UTF-8" />
+		<base href="" />
+		<title></title>
+		<meta name="viewport" content="width=device-width, initial-scale=1.0">
+		<style>
+			body{tab-size: 4;}
+			table {margin-left: 4px; border-collapse: collapse;}
+			th, td{padding-left: 4px; padding-right: 4px; border: 1px solid black; text-align: left;}
+			table.info th, table.info td{border: 0px solid black}
+			pre, code{tab-size: 4; white-space: pre-wrap; font-size: 16px; background-color: #E0E0E0; display: inline-block; margin: 0;}
+			pre.remove{background-color: #FFC0C0; }
+			pre.add{background-color: #C0FFC0;}
+
+			h2{margin-bottom: 0;}
+			h3{margin-bottom: 0;}
+			h4{margin-bottom: 0; margin-top: 8px;}
+
+			p { margin-top: 0;}
+		</style>
+	</head>
+	<body>
+		<h1></h1>
+		<table class="info">
+			<tr><td>Document Number:</td><td></td></tr>
+			<tr><td>Date:</td><td>2026/11/27</td></tr>
+			<tr><td>Reply-to:</td><td>cpp@kaotic.software</td></tr>
+			<tr><td>Authors:</td><td>Tiago Freire</td></tr>
+			<tr><td>Audience:</td><td>LWG</td></tr>
+		</table>
+		<h2>Target</h2>
+			<p>C++29</p>
+		<h2>Abstract</h2>
+			<p>Discussion on the structure of std::wide_result</p>
+		<h2>Revision</h2>
+		<table>
+			<tr><th>#</th><th>Description</th></tr>
+			<tr><td>0</td><td>Initial draft</td></tr>
+		</table>
+		<h2>Table of Contents</h2>
+		<p>
+			<a href="#Introduction">1. Introduction</a><br />
+			<a href="#Compare">2. Comparison between proposals</a><br />
+			<a href="#CounterArg">3. Arguments to adopt the "Abstract" design over the "Concrete" design</a><br />
+			<a href="#Objection1">4. Counter-argument 1 - The ecosystem and precedent</a><br />
+			<a href="#Objection2">5. Counter-argument 2 - Signdness of low_bits and usage in algorithms</a><br />
+			<a href="#Objection3">6. Counter-argument 3 - Endianness and performance/optimization claims</a><br />
+			<a href="#Conclusion">7. Conclusion</a><br />
+			<a href="#reference">8. References</a><br />
+			<a href="#annexA">Annex A. Code sample for endianess testing</a><br />
+		</p>
+		<h2 class="header" id="Introduction">1. Introduction</h2>
+		<p>In the cycle between C++26 draft and C++29, there has been an increased interest in extending the language capabilities in the space of integer arithmetic, and has seen the publication of two specific papers [<a href="#ref.P3161R6">P3161R6</a>] and [<a href="#ref.P3642R7">P3642R7</a>].<br />
+			Although the proposed functionality and purpose of both of those papers are distinct, there is some similarity in specific details that justify (but not necessarily require) making a common design choice for the sake of creating a leaner C++ standard.</p>
+		<p>Both [<a href="#ref.P3161R6">P3161R6</a>] and [<a href="#ref.P3642R7">P3642R7</a>] have "multiplication-like" functions (widening_mul and sclmul), that must return a result whose bit count is double that of an individual input argument,
+			and whose retun value have distinct hi and low bit components that are unfit to be represented by any standard type, and thus propose a structure to handle this (widening_mul_result/wide_result).<br />
+			Both authors agree that widening_mul_result (<a href="#ref.P3161R6">P3161R6</a>) and wide_result (<a href="#ref.P3642R7">P3642R7</a>) should re-use the same type (as opposed to creating 2 separate types) in order to avoid unnecessarily bloating the standard with multiple types that do the same thing,
+			and indeed this opinion has been shared by participants at a SG6 meeting at Búzios in which the paper [<a href="#ref.P3161R6">P3161R6</a>] had been discussed.</p>
+		<p>Another paper of interest that has been produced is [<a href="#ref.P4459R0">P4459R0</a>] (which has also been discussed at the same meeting at Búzios) that proposes amending the wording of both [<a href="#ref.P3161R6">P3161R6</a>] and [<a href="#ref.P3642R7">P3642R7</a>] in order to make std::wide_result the de-facto common type.<br />
+			The design of the structure as described by [<a href="#ref.P4459R0">P4459R0</a>] is heavily influenced by LWG comments after reviewing [<a href="#ref.P3642R5">P3642R5</a>];
+			it takes a more "abstract" approach by intentionally not defining any internal structure, making it an opaque "implementation-defined" type with public interface functions (plural) to recover the "hi" and "low" bits of the result.<br />
+			This design is distinct from [<a href="#ref.P3161R6">P3161R6</a>], which takes a more "concrete" approach, 2 members (hi and low) with a strictly defined order, only allowing room for implementations to change alignment.<br />
+			For the sake of brevity this paper will refer to the former as the "abstract" design/type ([<a href="#ref.P4459R0">P4459R0</a>]) and the later as "concrete" design/type ([<a href="#ref.P3161R6">P3161R6</a>]).
+		</p>
+		<p>[<a href="#ref.P3642R5">P3642R5</a>] (the predecessor of [<a href="#ref.P3642R7">P3642R7</a>]) had used a structure identical to [<a href="#ref.P3161R6">P3161R6</a>] (i.e. concrete type), but the author had been persuaded by LWG to change it to an abstract design.</p><br />
+		<p>The purpose of this paper is demonstrate that this change is an unequivocal mistake. And although there is some room for discussion, the design should not deviate from the original concrete design as described in [<a href="#ref.P3161R6">P3161R6</a>].</p>
+		<p>The purpose of this paper is not to litigate the name used to identify this structure, [<a href="#ref.P4459R0">P4459R0</a>] suggests "wide_result" while [<a href="#ref.P3161R6">P3161R6</a>] suggests "widening_mul_result", it is not relevant for this discussion, they are supposed to be the same type,
+			so this paper will only refer to it as "wide_result" for the sake of communication, it is in no way an endorsement of the name.
+		</p>
+
+		<h2 class="header" id="Compare">2. Comparison between proposals</h2>
+		<p>For the sake of making a fair comparison the "exposition only members" of the "abstract" proposal have been removed, these are implementation-defined, the public interface that a user would see is as-is below.</p>
+		<table>
+			<tr><td>Concrete design ([<a href="#ref.P3161R6">P3161R6</a>])</td><td>Abstract design ([<a href="#ref.P4459R0">P4459R0</a>])</td></tr>
+			<tr>
+			<td>
+<pre>
+template&lt;class T&gt;
+struct wide_result {
+	T low_bits;
+	T high_bits;
+};
+</pre>
+			</td>
+			<td>
+<pre>
+template&lt;class T&gt;
+class wide_result {
+public:
+	using high_type = T;
+	using low_type = make_unsigned_t&lt;T&gt;;
+
+	constexpr wide_result(high_type, low_type) noexcept;
+
+	constexpr high_type low_bits() noexcept;
+	constexpr low_type high_bits() noexcept;
+
+	friend constexpr bool operator == (const wide_result&amp;, const wide_result&amp;) = default;
+	friend constexpr strong_ordering operator&lt;=&gt;(const wide_result&amp; x, const wide_result&amp; y) noexcept;
+private:
+	//implementation-defined
+};
+</pre>
+			</td></tr>
+		</table>
+		<p>Where T is a signed or unsigned integer type.</p>
+		<p>Another difference that is visible between these 2 designs is that for the concrete design the "signed" version of "wide_result" the "low_bits" are retrieved with a signed-integer while the "abstract" type retrieves it with an unsigned-integer. This will also be discussed.</p>
+
+		<h2 class="header" id="CounterArg">3. Arguments to adopt the "Abstract" design over the "Concrete" design</h2>
+		<p>The main reasons cited as to why the "abstract" design is preferred over the "concrete" one can be summarized as such.</p>
+		<ol>
+			<li>The concrete design is over constrained and biased towards Little-Endian architectures. Not allowing sufficient room for implementations to take advantage of micro-optimizations, for example wide_result&lt;uint32_t&gt; could have an internal representation a single uint64_t and thus avoiding the need to perform word swaps on Big-Endian architectures.</li>
+			<li>In the signed version of wide_result it makes no sense for the low_bits to be a signed integer, since the "sign-bit" is indicated by the high_bits while in the low_bits all bits are just "regular bits".</li>
+		</ol>
+		<p>These arguments looks sensible at the surface level, but how do they measure up against reality?</p>
+		<h2 class="header" id="Objection1">4. Counter-argument 1 - The ecosystem and precedent</h2>
+		<p>One cannot just simply look at std::clmul, say that the abstract design is good enough for it and call it a day. If the type is to be re-used by std::widening_mul, it must also be sufficient to satisfy it's design goals.<br />
+		In fact looking at std::widening_mul is far more important, std::clmul is exclusively unsigned and unique its application, while std::widening_mul can be both signed and unsigned and interacts with other functions in the same familly like std::carrying_add and std::narrowing_div, which bring with them their own data structures:</p>
+
+<p><pre>
+template&lt;class T&gt;
+struct carrying_add_result {
+	T low_bits;
+	bool overflow;
+};
+</pre> <br /><br />
+<pre>
+template&lt;class T&gt; //unsigned only
+struct div_result {
+	T quotient;
+	T remainder;
+};
+</pre></p>
+	<p>If std::wide_result has an "abstract" design then so should std::carrying_add_result and std::div_result. i.e.</p>
+<p><pre>
+template&lt;class T&gt;
+class carrying_add_result {
+public:
+	using low_type = make_unsigned_t&lt;T&gt;;
+
+	constexpr carrying_add_result(low_type, bool) noexcept;
+
+	constexpr low_type low_bits() noexcept;
+	constexpr bool overflow() noexcept;
+
+	friend constexpr bool operator == (const carrying_add_result&amp;, const carrying_add_result&amp;) = default;
+	friend constexpr strong_ordering operator&lt;=&gt;(const carrying_add_result&amp; x, const carrying_add_result&amp; y) noexcept;
+private:
+	//implementation-defined
+};
+</pre> <br /><br />
+<pre>
+template&lt;class T&gt; //unsigned only
+class div_result {
+public:
+	constexpr div_result(T quotient, T remainder) noexcept;
+
+	constexpr T quotient() noexcept;
+	constexpr T remainder() noexcept;
+
+	friend constexpr bool operator == (const div_result&, const div_result&amp;) = default;
+	friend constexpr strong_ordering operator&lt;=&gt;(const div_result&amp; x, const div_result&amp; y) noexcept;
+private:
+	//implementation-defined
+};
+</pre></p>
+
+	<p>Another consideration that also has been overlooked is that it also makes sense for these "new features" to be coherent with other similar features already present in the standard.
+		To which one should also look at std::div inherited from the <a href="#ref.N3220">C library</a>, which also uses a structured return, defined as:
+	</p>
+<p><pre>
+struct div_t
+{
+	int quot;
+	int rem;
+};
+</pre><br />
+or<br />
+<pre>
+struct div_t
+{
+	int rem;
+	int quot;
+};
+</pre></p>
+		<p>One could have simply stated "concrete types are already part of the standard for features in similar application space, so everything else in this space should also be concrete, end of paper".<br />
+		However, this is the weakest argument of this paper. It is easy to counter-argue that "std::div is a C thing, these new features are C++ exclusive, they leverage features like templates, so it is a different thing and we have the opportunity to improve on the design".</p>
+		<p>But is it an improvement on the design?</p>
+		<p>It is at this point that I must admit that the abstract structures illustrated above are "maliciously compliant", making it obvious how much more horrendously complex they are, plus it adds some white-elephants that nobody asked for, namely the comparison operators.<br />
+		But as the argument goes "what is good for the Goose is good for the Gander", if std::wide_result has one so should std::carrying_add_result and std::div_result.
+		After all it makes mathematical sense that if you have 2 division the result of one of them could be bigger than the other, good luck having a discussion of what "bigger" means when the result only differs by the remainder.<br />
+		The conversation that we should be having is why even place this burden on an implementer to figure out how to implement these features, when in practice no one will use it, the point of these structures is not to compare between them but to retrieve the hi and low bits of an operation (or preserve information that would otherwise be lost).
+		If there is an algorithm that for any reason requires the comparison of two std::wide_result I am yet to come across it.</p>
+		<p>Let's then not worry about having comparison operators at all. In that case we must also reconcile with the fact that the reason why an abstract implementation was preferred was because of the freedom to choose an internal structure that optimizes an implementation,
+			but we just eliminated the only thing in existence that could have possibly observe the "optimized" internal structure and use it efficiently. This doesn't prevent some forms of optimization to occur in the construction of the object itself, but once the object is instantiated there is no optimization to be had.</p>
+		<p>One may argue that one may improve the internal structure visibility by adding an accessor method, for example std::wide_result&lt;uint32_t&gt; could return the result as a uint64_t and thus allow it to be used in a much more efficient way on big-endian architectures if the value was stored this way all along.<br />
+			1. Again, what algorithm requires you to do this? 2. The type would be implementation defined, there is no reason to believe this would be optimal. 3. This is not possible because std::wide_result&lt;uint64_t&gt; also exists but not uint128_t.
+			And if uint128_t were to be adopted then std::wide_result&lt;uint128_t&gt; would also exist and not uint256_t, this didn't fix anything, it just moved the problem to a wider type. The reason why std::wide_result exists is because no standard integer type is suitable, and std::wide_result is always larger.<br />
+			I.e. No such interface will ever exist, the reason why you would want to use this type is because you can get "low_bits" and "high_bits" individually, and these are the only portable public interfaces that we are interested in.
+		</p>
+		<p>For reference only, if we simplify the requirements we would get:</p>
+		<table>
+		<tr><td>Concrete design</td><td>Abstract design (simplified)</td></tr>
+		<tr>
+			<td>
+<pre>
+template&lt;class T&gt;
+struct wide_result {
+	T low_bits;
+	T high_bits;
+};
+</pre>
+			</td>
+			<td>
+<pre>
+template&lt;class T&gt;
+class wide_result {
+public:
+	using high_type = T;
+	using low_type = make_unsigned_t&lt;T&gt;;
+
+	constexpr wide_result(high_type, low_type) noexcept;
+
+	constexpr high_type low_bits() noexcept;
+	constexpr low_type high_bits() noexcept;
+private:
+	//implementation-defined
+};
+</pre>
+			</td>
+		</tr>
+		<tr>
+			<td>
+<pre>
+template&lt;class T&gt;
+struct carrying_add_result {
+	T low_bits;
+	bool overflow;
+};
+</pre> 
+			</td>
+			<td>
+<pre>
+template&lt;class T&gt;
+class carrying_add_result {
+public:
+	using low_type = make_unsigned_t&lt;T&gt;;
+
+	constexpr carrying_add_result(low_type, bool) noexcept;
+
+	constexpr low_type low_bits() noexcept;
+	constexpr bool overflow() noexcept;
+private:
+	//implementation-defined
+};
+</pre> 
+			</td>
+		</tr>
+		<tr>
+			<td>
+<pre>
+template&lt;class T&gt; //unsigned only
+struct div_result {
+	T quotient;
+	T remainder;
+};
+</pre>
+			</td>
+			<td>
+<pre>
+template&lt;class T&gt; //unsigned only
+class div_result {
+public:
+	constexpr div_result(T quotient, T remainder) noexcept;
+
+	constexpr T quotient() noexcept;
+	constexpr T remainder() noexcept;
+private:
+	//implementation-defined
+};
+</pre>
+			</td>
+		</tr>
+		</table>
+		<h2 class="header" id="Objection2">5. Counter-argument 2 - Signdness of low_bits and usage in algorithms</h2>
+		<p>Let's quickly address the topic of signage. If it was true that the "sign-bit is only present in high_bits" and "the  sigdness of the number cannot be inferred from low_bits", and given that "low_bits are to be interpreted as a bag bits anyways it would make sense for this to be unsigned".<br />
+			Let's for now entertain this argument at face value and just accept its conclusion, what is the consequence of this?
+		</p>
+		<p>Well carrying_add_result also truncates the result keeping only the lower bits. The result of a lossless addition of 2 32bit integers is not a 32bit integer, but a 33bit integer.
+			Thus the logical conclusion follows that if low_bits in wide_result is unsigned, so should the low_bits in carrying_add_result be unsigned. I.e. the signed version of carrying_add_result is unsigned.</p>
+		<p>With this natural conclusion we just made the life of user's who were expecting to get "safe-arithmetic" for free (from [<a href="#ref.P3161R6">P3161R6</a>]) complicated, as now they will be forced to always use std::bit_cast to retrieve their intended result where as before
+			"carrying_add" and "safe_add" would have been identical.</p>
+		<p>We must now also address the elephant in the room. In C++ signed integers are two's complement, there is no such thing as "sign-bit" for integers, this is a misunderstanding on how signed integers are supposed to work.</p>
+		<p>[<a href="#ref.P3161R6">P3161R6</a>] has discussed this topic but to summarize the point in two's complement a signed-integers with 1 as the leading bit is a negative number only by convention. It's a hack that remaps all of the high values of what would otherwise be an unsigned number into meaning negative numbers.
+			If the leading bit was a sign-bit then a 8bit -1 would have been expressed as 1000'0001, this isn't the case. In two's complements -1 is 1111'1111. 1111'1111 is -1 because it is +1 away from overflowing the register and resulting in 0000'0000 (i.e. 0 in modular arithmetic).
+			A fact that is convenient for hardware manufacturers as it allows for the implementation of signed and unsigned arithmetic using the same circuitry.
+		</p>
+		<p>While you can determine the sign of an integer based of the leading bit alone, this does not make the leading bit a "sign-bit", it functions the same way as all other bits.</p>
+		<p>Both signed and unsigned integers are equally suitable containers to hold a bag of bits. Choosing a signed type over an unsigned type provides a helpful indication via the type system that the underlying container is intended for a signed integer arithmetic</p>
+		<p>But if signed and unsigned are equally suitable types, then why not make it unsigned?</p>
+		<p>Let's use these functions in a concrete algorithm and see what happens.<br />
+			Let's say that we need to implement a multiplication function with additional safety requirements, if the result overflows we want to get the closest possible value that is representable (i.e. like std::saturating_mul), but if the value is not exact we need to be warned.<br />
+			The following is a possible implementation:
+		</p>
+
+<pre>
+template&lt;typename T&gt;
+struct safe_mul_result
+{
+	T result;
+	bool overflow;
+};
+
+template&lt;typename T&gt;
+safe_mul_result safe_mul(T v1, T v2)
+{
+	auto temp = std::widening_mul&lt;T&gt;(v1, v2);
+	if constexpr(std::is_signed_v&lt;T&gt;)
+	{
+		if(temp.high_bits == 0)
+		{
+			if(temp.low_bits &gt;= 0)
+			{
+				<b>return {.result = temp.low_bits, .overflow = false};</b>
+			}
+		}
+		else if(temp.high_bits == -1)
+		{
+			if(temp.low_bits &lt; 0)
+			{
+				<b>return {.result = temp.low_bits, .overflow = false};</b>
+			}
+		}
+
+		if(temp.high_bits &lt; 0)
+		{
+			return {.result = std::numeric_limits&lt;T&gt;::min(), .overflow = true};
+		}
+
+		return {.result = std::numeric_limits&lt;T&gt;::max(), .overflow = true};
+	}
+	else
+	{
+		if(temp.high_bits == 0)
+		{
+			return {.result = temp.low_bits, .overflow = false};
+		}
+		return {.result = std::numeric_limits&lt;T&gt;::max(), .overflow = true};
+	}
+}
+</pre>
+		<p>Notice the absence of casts. The reason why low_bits should be signed is because in the special circumstances where the result would not overflow the low_bits represent the value exactly, and can be read without casting.</p>
+
+		<p>For reference only, lifting the unsign requirement:</p>
+
+		<table>
+		<tr><td>Concrete design</td><td>Abstract design (ammended)</td></tr>
+		<tr>
+			<td>
+<pre>
+template&lt;class T&gt;
+struct wide_result {
+	T low_bits;
+	T high_bits;
+};
+</pre>
+			</td>
+			<td>
+<pre>
+template&lt;class T&gt;
+class wide_result {
+public:
+	constexpr wide_result(T high_bits, T low_bits) noexcept;
+
+	constexpr T low_bits() noexcept;
+	constexpr T high_bits() noexcept;
+private:
+	//implementation-defined
+};
+</pre>
+			</td>
+		</tr>
+		<tr>
+			<td>
+<pre>
+template&lt;class T&gt;
+struct carrying_add_result {
+	T low_bits;
+	bool overflow;
+};
+</pre> 
+			</td>
+			<td>
+<pre>
+template&lt;class T&gt;
+class carrying_add_result {
+public:
+	constexpr carrying_add_result(T, bool) noexcept;
+
+	constexpr T low_bits() noexcept;
+	constexpr bool overflow() noexcept;
+private:
+	//implementation-defined
+};
+</pre> 
+			</td>
+		</tr>
+		<tr>
+			<td>
+<pre>
+template&lt;class T&gt; //unsigned only
+struct div_result {
+	T quotient;
+	T remainder;
+};
+</pre>
+			</td>
+			<td>
+<pre>
+template&lt;class T&gt; //unsigned only
+class div_result {
+public:
+	constexpr div_result(T quotient, T remainder) noexcept;
+
+	constexpr T quotient() noexcept;
+	constexpr T remainder() noexcept;
+private:
+	//implementation-defined
+};
+</pre>
+			</td>
+		</tr>
+		</table>
+
+		<h2 class="header" id="Objection3">6. Counter-argument 3 - Endianness and performance/optimization claims</h2>
+		<p>During the study prior to the publication of [<a href="#ref.P3161R6">P3161</a>], performance considerations regarding the order of the member variables were taken into account, and earlier designs had taken an approach similar to std::div_t where the members are only said to exists without specifying the order.<br />
+		The idea of the original design was to allow precisely the kind of optimizations being asked, where the order could be swapped depending on endianness and optimize for the natural order of the underlying architecture.</p>
+		<p>This design however was quickly abandoned due to the unfortunate existence of structured bindings in C++ and the fact that a user might want to use it.
+		If not for structured binding there would be no intrinsic utility for the proposal to define any particular order. An order exists because we aim to build portable code, and a structured binding needs a defined order to be portable.<br />
+		It is an open possibility to make the decision that structure binding shall not be supported for std::wide_result, and if attempted we accept this as not portable implementation-defined behavior.</p>
+		<p>Unfortunately, it is foreseeable that some users will try it anyway, and break things somewhere in ways that are not immediately obvious.</p>
+		<p>But, this is more of a symptom of how poorly designed structured bindings have been implemented in the standard, without a mechanism to disable structured bindings when unwanted, nor even a mechanism to specify how structured bindings can take place.
+			Structured binding leaves part of the standard like std::div_t implementation-defined and unsuitable for portable code (broken), but this is already the status-quo.<br />
+			Structured bindings exists, this paper won't fix it, and for better or for worse we got to live with it.
+		</p>
+		<p>Therefore an order was chosen for std::wide_result. And even tough the current design seems to favor a little-endian architecture, that is not the reason why this order was chosen.
+			It was known in advance that depending on the choice it would either benefit one architecture or the other.
+			Even tough little-endian devices are by far the most popular now a days, and big-endian devices are going extinct, it still seamed unfair to be biased in this way.<br />
+			A different criteria had to be used, that criteria was "whatever the standard C++ arithmetic operators provide" would come first (because this is where most of the action will be), and "every other extra bits of information that would have otherwise been lost (but were preserved by the lossless operations)" come second.
+			This is how std::wide_result is ordered, this is how std::carrying_add_result is ordered, this is how std::div_result is ordered.<br />
+			This is unfortunate for big-endian architectures, but at least it happened to an architecture that is slowly being made obsolete.
+		</p>
+		<p>However, the question that we should be discussing right now is, how much is that performance impact? Or even if there is any performance impact at all?</p>
+		<p>We already seen that for little-endian architectures the configuration is already optimal, so we just have to consider what happens on big-endian architectures.</p>
+		<p>Let's take into consideration a usage example, ex. a long multiplication, here is a typical algorithm:</p>
+<pre>
+#if NATIVE_ARCH == 64
+using native_uint_t = uint64_t;
+#elif NATIVE_ARCH == 32
+using native_uint_t = uint32_t;
+#endif
+
+constexpr size_t p512_word_count = 512 / (sizeof(native_uint_t) * 8);
+
+std::array&lt;native_uint_t, p512_word_count + 1&gt; p512_single_mul(std::span&lt;native_uint_t const, p512_word_count&gt; vect, native_uint_t scalar) noexcept
+{
+	std::array&lt;native_uint_t, p512_word_count + 1&gt; out;
+
+	native_uint_t mul_carry = 0;
+	bool sum_carry = false;
+
+	for(size_t i = 0; i &lt; p512_word_count; ++i)
+	{
+		auto const [ low_mul, high_mul ] = core::widening_mul&lt;native_uint_t&gt;(vect[i], scalar);
+		auto const [ sum_res, carry ] = core::carrying_add&lt;native_uint_t&gt;(low_mul, mul_carry, sum_carry);
+		out[i]    = sum_res;
+		mul_carry = high_mul;
+		sum_carry = carry;
+	}
+	if(sum_carry)
+	{
+		++mul_carry;
+	}
+	out.back() = mul_carry;
+
+	return out;
+}
+</pre>
+		<p>A common practice with this kind of facility is to choose the largest integer type for which the architecture has instructions to perform the desired operation. For example, if you needed to perform a 512bit multiplication it would take less instructions to do it in 64bit chunks if 64bit registers are available.<br />
+		And in CPU's with integer multiplications and support for multiplication overflow, the result is not returned in a single register when the largest register is used, but often is returned in 2 separate register, and for that there is no performance impact regarding which one is moved first.<br />
+		I.e. In the typical use case, where the largest register is used, there is no expected impact on performance since there is no "larger type" which can be aliased and perform the operation in a single move.</p>
+		<p>But what if we are not using a largest type? What if we are using a smaller type for which the output would fit in a larger register?<br />
+		Note that this use case is already expected to be rare. Notice that in all algorithms seen so far the high_bits and low_bits have different journeys,
+		in the example above the low_bits are added to a carry and the result is place on an output buffer while the high_bits are placed in a temporary to be added on the next iteration.
+		If in a big-endian implementation the result of a 32bit multiplication starts as a 64bit number in the correct big-endian order, it would still need to be split into low_bits and high_bits to complete the usage.
+		A compiler trying to optimize this code would be able to identify that the input for the addition operation originates from the last 4 bytes of the multiplication result while the first 4 bytes are moved onto a temporary (on unrolled if a for loop unroll takes place),
+		a compiler would be able to generate optimal code by moving the resulting bytes where they are used without passing through a temporary copy that mimics the memory layout of std::wide_result (see <a href="#ref.annexA">annex A.</a>).
+		A compiler incapable of doing this sort of optimization will have a much larger performance impact than a simple word swap.<br />
+		I.e. Even in the scenario where the largest register isn't used, the performance impact is expected to be zero.
+		</p>
+		<p>Of course it is always possible to write the code in such a way, in which the result is used in a context that the compiler cannot optimize.
+			And in that case if you are the rare user that develops for big-endian architecture, that needs a rarely used type of algorithm where a smaller register (than the largest) is used, and uses the result in a context that the compiler cannot optimize;
+			then I am terribly sorry for the negligeable performance impact of a word swap, which will likely dwarfed by the fact that the result is used out of context.
+		</p>
+
+		<h2 class="header" id="Conclusion">7. Conclusion</h2>
+		<p>In the authors opinion, the concrete design is superior to the abstract design because of its simplicity of implementation. An implementer need only to read the standard, and at most define the integer constraints in order to implement it.</p>
+		<p>The performance or correctness concerns are mostly unfounded.</p>
+		<p>And if concerns remain for big-endian compilers who are not capable of optimizing away the word swap, consider first removing support for structured bindings and allowing the order of members to be implementation defined.</p>
+		<p>Trying to push for an abstract design is over-engineering the problem and helps no one.</p>
+		<h2 class="header" id="reference">8. References</h2>
+		<p>
+			<ol>
+				<li id="ref.P3161R6"><a href="https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2026/p3161r6.html" target="_blank">P3161R6</a> - Unified integer overflow arithmetic by Tiago Freire</li>
+				<li id="ref.P3642R7"><a href="https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2026/p3642r7.html" target="_blank">P3642R7</a> - Carry-less product: std::clmul by Jan Schultke</li>
+				<li id="ref.P3642R5"><a href="https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2026/p3642r5.html" target="_blank">P3642R5</a> - Carry-less product: std::clmul by Jan Schultke</li>
+				<li id="ref.P4459R0"><a href="https://isocpp.org/files/papers/P4459R0.html" target="_blank">P4459R0</a> - std::widening_mul by Jan Schultke</li>
+				<li id="ref.N5046"><a href="https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2026/n5046.pdf" target="_blank">N5046</a> - Working Draft Programming Languages — C++</li>
+				<li id="ref.N3220"><a href="https://www.open-std.org/jtc1/sc22/wg14/www/docs/n3220.pdf" target="_blank">N3220</a> - ISO/IEC 9899:2024 - Information technology — Programming languages — C</li>
+				<li id="ref.godbolt"><a href="https://godbolt.org" target="_blank">Godbolt</a> - Compiler explorer</li>
+			</ol>
+		</p>
+
+		<h2 class="header" id="annexA">Annex A. Code sample for endianess testing</h2>
+		<p>On gcc v16.2 with -O3 optimization, mul_vect_native, mul_vect_anti_native, and mul_vect_abstract generate the same assembly (or sufficiently similar) on most architectures (tested on SPARC64, POWERPC64, RISC-V(64), AMD64 with <a href="#ref.godbolt">compiler explorer</a>.)</p>
+		<p>On different compilers results may vary.</p>
+<pre>
+#include &lt;bit&gt;
+#include &lt;cstdint&gt;
+#include &lt;array&gt;
+#include &lt;span&gt;
+
+#if !defined(FORCE_INLINE)
+#	if (defined(__GNUG__) or defined(__GNUC__) or defined(__clang__))
+#		define FORCE_INLINE __attribute__((always_inline)) inline
+#	elif (defined(_MSC_VER))
+#		define FORCE_INLINE __forceinline
+#	else
+#		define FORCE_INLINE inline
+#	endif
+#endif
+
+struct result_little
+{
+	alignas(alignof(uint64_t))
+	uint32_t low_bits;
+	uint32_t high_bits;
+};
+
+struct result_big
+{
+	alignas(alignof(uint64_t))
+	uint32_t high_bits;
+	uint32_t low_bits;
+};
+
+struct result_abstract
+{
+public:
+
+	FORCE_INLINE constexpr uint32_t high_bits() const noexcept
+	{
+		return static_cast&lt;uint32_t&gt;(bits &gt;&gt; 32);
+	}
+
+	FORCE_INLINE constexpr uint32_t low_bits() const noexcept
+	{
+		return static_cast&lt;uint32_t&gt;(bits);
+	}
+
+private:
+	uint64_t bits;
+};
+
+static_assert( sizeof(result_little) == sizeof(uint64_t) );
+static_assert( alignof(result_little) == alignof(uint64_t) );
+
+static_assert( sizeof(result_big) == sizeof(uint64_t) );
+static_assert( alignof(result_big) == alignof(uint64_t) );
+
+static_assert( sizeof(result_abstract) == sizeof(uint64_t) );
+static_assert( alignof(result_abstract) == alignof(uint64_t) );
+
+FORCE_INLINE auto mul_native(uint32_t const v1, uint32_t const v2) noexcept
+{
+	if constexpr(std::endian::native == std::endian::big)
+	{
+		return std::bit_cast&lt;result_big&gt;(static_cast&lt;uint64_t&gt;(v1) * static_cast&lt;uint64_t&gt;(v2));
+
+	}
+	else if constexpr(std::endian::native == std::endian::little)
+	{
+		return std::bit_cast&lt;result_little&gt;(static_cast&lt;uint64_t&gt;(v1) * static_cast&lt;uint64_t&gt;(v2));
+	}
+
+}
+
+FORCE_INLINE auto mul_anti_native(uint32_t const v1, uint32_t const v2) noexcept
+{
+    auto const nat_res = mul_native(v1, v2);
+
+	if constexpr(std::endian::native == std::endian::big)
+	{
+		return result_little{ .low_bits = nat_res.low_bits, .high_bits = nat_res.high_bits };
+
+	}
+	else if constexpr(std::endian::native == std::endian::little)
+	{
+		return result_big{ .high_bits = nat_res.high_bits, .low_bits = nat_res.low_bits };
+	}
+}
+
+FORCE_INLINE auto mul_abstract(uint32_t const v1, uint32_t const v2) noexcept
+{
+	return std::bit_cast&lt;result_abstract&gt;(static_cast&lt;uint64_t&gt;(v1) * static_cast&lt;uint64_t&gt;(v2));
+}
+
+
+constexpr size_t test_lenght = 12;
+
+std::array&lt;uint32_t, test_lenght + 1&gt; mul_vect_native(const std::span&lt;const uint32_t, test_lenght&gt; vect, const uint32_t scalar) noexcept
+{
+	std::array&lt;uint32_t, test_lenght + 1&gt; out;
+	uint32_t carry = 0;
+
+	for(size_t i = 0; i &lt; test_lenght; ++i)
+	{
+		auto const result = mul_native(vect[i], scalar);
+		out[i] = result.low_bits + carry;
+		carry = result.high_bits;
+	}
+	out[test_lenght - 1] = carry;
+	return out;
+}
+
+std::array&lt;uint32_t, test_lenght + 1&gt; mul_vect_anti_native(const std::span&lt;const uint32_t, test_lenght&gt; vect, const uint32_t scalar) noexcept
+{
+	std::array&lt;uint32_t, test_lenght + 1&gt; out;
+	uint32_t carry = 0;
+
+	for(size_t i = 0; i &lt; test_lenght; ++i)
+	{
+		auto const result = mul_anti_native(vect[i], scalar);
+		out[i] = result.low_bits + carry;
+		carry = result.high_bits;
+	}
+	out[test_lenght - 1] = carry;
+	return out;
+}
+
+std::array&lt;uint32_t, test_lenght + 1&gt; mul_vect_abstract(const std::span&lt;const uint32_t, test_lenght&gt; vect, const uint32_t scalar) noexcept
+{
+	std::array&lt;uint32_t, test_lenght + 1&gt; out;
+	uint32_t carry = 0;
+
+	for(size_t i = 0; i &lt; test_lenght; ++i)
+	{
+		auto const result = mul_abstract(vect[i], scalar);
+		out[i] = result.low_bits() + carry;
+		carry = result.high_bits();
+	}
+	out[test_lenght - 1] = carry;
+	return out;
+}
+</pre>
+	</body>
+</html>

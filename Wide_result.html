@@ -4,7 +4,7 @@
 	<head>
 		<meta charset="UTF-8" />
 		<base href="" />
-		<title></title>
+		<title>PR0 - The structure of std::wide_result</title>
 		<meta name="viewport" content="width=device-width, initial-scale=1.0">
 		<style>
 			body{tab-size: 4;}
@@ -23,7 +23,7 @@
 		</style>
 	</head>
 	<body>
-		<h1></h1>
+		<h1>The structure of std::wide_result</h1>
 		<table class="info">
 			<tr><td>Document Number:</td><td></td></tr>
 			<tr><td>Date:</td><td>2026/11/27</td></tr>
@@ -446,6 +446,7 @@ private:
 			Structured binding leaves part of the standard like std::div_t implementation-defined and unsuitable for portable code (broken), but this is already the status-quo.<br />
 			Structured bindings exists, this paper won't fix it, and for better or for worse we got to live with it.
 		</p>
+		<p>Another feature that plays a role in this decision is designated initialization, which also requires a specific ordering of the members, but we feel this could have been more easily fixed by laxing the ordering requirements of the designated initialization.</p>
 		<p>Therefore an order was chosen for std::wide_result. And even tough the current design seems to favor a little-endian architecture, that is not the reason why this order was chosen.
 			It was known in advance that depending on the choice it would either benefit one architecture or the other.
 			Even tough little-endian devices are by far the most popular now a days, and big-endian devices are going extinct, it still seamed unfair to be biased in this way.<br />
@@ -503,13 +504,14 @@ std::array&lt;native_uint_t, p512_word_count + 1&gt; p512_single_mul(std::span&l
 		</p>
 		<p>Of course it is always possible to write the code in such a way, in which the result is used in a context that the compiler cannot optimize.
 			And in that case if you are the rare user that develops for big-endian architecture, that needs a rarely used type of algorithm where a smaller register (than the largest) is used, and uses the result in a context that the compiler cannot optimize;
-			then I am terribly sorry for the negligeable performance impact of a word swap, which will likely dwarfed by the fact that the result is used out of context.
+			then I am terribly sorry for the negligeable performance impact of a word swap, which will likely dwarfed by the fact that the result is used out of context.<br />
+			There is always the option of manually writing the promotion yourself and use the standard multiplication.
 		</p>
 
 		<h2 class="header" id="Conclusion">7. Conclusion</h2>
-		<p>In the authors opinion, the concrete design is superior to the abstract design because of its simplicity of implementation. An implementer need only to read the standard, and at most define the integer constraints in order to implement it.</p>
+		<p>In the authors opinion, the concrete design is superior to the abstract design because of its simplicity of implementation, and ease of use. An implementer need only to read the standard, and at most define the integer constraints in order to implement it.</p>
 		<p>The performance or correctness concerns are mostly unfounded.</p>
-		<p>And if concerns remain for big-endian compilers who are not capable of optimizing away the word swap, consider first removing support for structured bindings and allowing the order of members to be implementation defined.</p>
+		<p>And if concerns remain for big-endian compilers who are not capable of optimizing away the word swap, consider first removing support for structured bindings and designated initializers, and allowing the order of members to be implementation defined (not recomended).</p>
 		<p>Trying to push for an abstract design is over-engineering the problem and helps no one.</p>
 		<h2 class="header" id="reference">8. References</h2>
 		<p>
